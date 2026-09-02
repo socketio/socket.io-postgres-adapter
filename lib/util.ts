@@ -54,7 +54,7 @@ export type ExtendedClusterMessage = ClusterMessage & {
 };
 
 export class PubSubClient {
-  private channels = new Set<string>();
+  private channels = new Map<string, string>();
   private client?: PoolClient;
   private reconnectTimer?: NodeJS.Timeout;
   private readonly cleanupTimer?: NodeJS.Timeout;
@@ -63,7 +63,8 @@ export class PubSubClient {
     private readonly pool: Pool,
     private readonly opts: Required<PostgresAdapterOptions>,
     private readonly isFromSelf: (msg: ExtendedClusterMessage) => boolean,
-    private readonly onMessage: (msg: ClusterMessage) => void
+    private readonly onMessage: (msg: ClusterMessage) => void,
+    private readonly onNamespaceReady: (namespace: string) => void = () => {}
   ) {
     this.initClient().then(() => {}); // ignore error
 
@@ -128,12 +129,16 @@ export class PubSubClient {
         this.scheduleReconnection();
       });
 
-      for (const channel of this.channels) {
+      for (const channel of this.channels.keys()) {
         debug("client listening to %s", channel);
         await client.query(`LISTEN "${channel}"`);
       }
 
       this.client = client;
+
+      for (const namespace of this.channels.values()) {
+        this.onNamespaceReady(namespace);
+      }
     } catch (e) {
       debug("error while initializing client, scheduling reconnection...");
       this.scheduleReconnection();
@@ -144,14 +149,20 @@ export class PubSubClient {
     const channel = `${this.opts.channelPrefix}#${namespace}`;
 
     if (this.channels.has(channel)) {
+      if (this.client) {
+        this.onNamespaceReady(namespace);
+      }
       return;
     }
 
-    this.channels.add(channel);
+    this.channels.set(channel, namespace);
 
     if (this.client) {
       debug("client listening to %s", channel);
-      this.client.query(`LISTEN "${channel}"`).catch(() => {});
+      this.client
+        .query(`LISTEN "${channel}"`)
+        .then(() => this.onNamespaceReady(namespace))
+        .catch((err) => this.opts.errorHandler(err as Error));
     }
   }
 

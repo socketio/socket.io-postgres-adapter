@@ -87,11 +87,12 @@ export async function setup() {
   const serverSockets = results.map(({ socket }) => socket);
   const clientSockets = results.map(({ clientSocket }) => clientSocket);
 
-  for (let i = 0; !isInitComplete(servers) && i < 10; i++) {
-    // the nodes may have missed the INITIAL_HEARTBEAT message sent when the adapter is initialized, so we send it again
-    servers[0].of("/").adapter.init();
-
+  for (let i = 0; !isInitComplete(servers) && i < 20; i++) {
     await sleep(50);
+  }
+
+  if (!isInitComplete(servers)) {
+    throw new Error("adapter initialization did not complete");
   }
 
   return {

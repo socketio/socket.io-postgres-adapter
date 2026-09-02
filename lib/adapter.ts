@@ -74,6 +74,9 @@ export function createAdapter(
     },
     (msg) => {
       namespaces.get(msg.nsp)?.onMessage(msg);
+    },
+    (namespace) => {
+      namespaces.get(namespace)?.init();
     }
   );
 
