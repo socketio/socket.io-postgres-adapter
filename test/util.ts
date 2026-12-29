@@ -95,6 +95,7 @@ export async function setup() {
   }
 
   return {
+    pool,
     servers,
     serverSockets,
     clientSockets,
