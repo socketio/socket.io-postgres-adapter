@@ -82,6 +82,8 @@ export class PubSubClient {
   private scheduleReconnection() {
     const reconnectionDelay = Math.floor(2000 * (0.5 + Math.random()));
     debug("reconnection in %d ms", reconnectionDelay);
+    // might already be scheduled, if the client was closed during its initialization
+    clearTimeout(this.reconnectTimer);
     this.reconnectTimer = setTimeout(
       () => this.initClient(),
       reconnectionDelay
@@ -121,10 +123,13 @@ export class PubSubClient {
         }
       });
 
+      client.on("error", (err) => this.opts.errorHandler(err));
+
       client.on("end", () => {
         debug("client was closed, scheduling reconnection...");
 
         this.client = undefined;
+        client.release(true); // remove the closed client from the pool
         this.scheduleReconnection();
       });
 

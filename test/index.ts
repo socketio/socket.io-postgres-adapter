@@ -1,16 +1,19 @@
 import { type Server, type Socket as ServerSocket } from "socket.io";
 import { type Socket as ClientSocket } from "socket.io-client";
+import { type Pool } from "pg";
 import expect from "expect.js";
 import { setup, times, sleep, shouldNotHappen } from "./util";
 
 describe("@socket.io/postgres-adapter", () => {
-  let servers: Server[],
+  let pool: Pool,
+    servers: Server[],
     serverSockets: ServerSocket[],
     clientSockets: ClientSocket[],
     cleanup: () => void;
 
   beforeEach(async () => {
     const testContext = await setup();
+    pool = testContext.pool;
     servers = testContext.servers;
     serverSockets = testContext.serverSockets;
     clientSockets = testContext.clientSockets;
@@ -370,6 +373,32 @@ describe("@socket.io/postgres-adapter", () => {
         expect(response).to.contain(2);
         done();
       });
+    });
+  });
+
+  describe("connection to the database", () => {
+    it("reconnects when the listening clients are closed by the database", async function () {
+      this.timeout(7000);
+
+      await pool.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN%'"
+      );
+
+      await sleep(3500); // the reconnection delay is between 1 and 3 seconds
+
+      // one client per server, the closed ones were removed from the pool
+      expect(pool.totalCount - pool.idleCount).to.eql(3);
+
+      const received = [0, 0, 0];
+      clientSockets.forEach((clientSocket, i) => {
+        clientSocket.on("test", () => received[i]++);
+      });
+
+      servers[0].emit("test");
+
+      await sleep(200);
+
+      expect(received).to.eql([1, 1, 1]);
     });
   });
 });
